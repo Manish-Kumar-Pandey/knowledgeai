@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ApiClient } from '@/lib/api';
@@ -14,12 +14,38 @@ export default function LoginPage() {
   const [email, setEmail] = useState('admin.kai@yopmail.com');
   const [password, setPassword] = useState('Password123!');
   const [loading, setLoading] = useState(false);
+  const [slowNotice, setSlowNotice] = useState(false);
+  const [serverReady, setServerReady] = useState<'checking' | 'ready' | 'sleeping'>('checking');
   const [error, setError] = useState<string | null>(null);
+
+  // Pre-warm the backend server (prevents/reduces Render free-tier cold-start wait on Sign In)
+  useEffect(() => {
+    let active = true;
+    const slowTimer = setTimeout(() => {
+      if (active) setServerReady((prev) => (prev === 'checking' ? 'sleeping' : prev));
+    }, 2000);
+
+    ApiClient.pingHealth().then((ok) => {
+      if (!active) return;
+      clearTimeout(slowTimer);
+      setServerReady(ok ? 'ready' : 'sleeping');
+    });
+
+    return () => {
+      active = false;
+      clearTimeout(slowTimer);
+    };
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    setSlowNotice(false);
+
+    const timer = setTimeout(() => {
+      setSlowNotice(true);
+    }, 2500);
 
     try {
       const res = await ApiClient.post('/auth/login', { email, password });
@@ -44,7 +70,9 @@ export default function LoginPage() {
     } catch (err: any) {
       setError(err.message || 'Login failed. Please verify credentials.');
     } finally {
+      clearTimeout(timer);
       setLoading(false);
+      setSlowNotice(false);
     }
   };
 
@@ -117,7 +145,12 @@ export default function LoginPage() {
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-500/25 transition-all hover:opacity-95 disabled:opacity-50"
           >
             {loading ? (
-              <div className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              <div className="flex items-center gap-2">
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span className="text-xs font-medium">
+                  {slowNotice ? 'Waking up backend server (~30s)...' : 'Signing in...'}
+                </span>
+              </div>
             ) : (
               <>
                 Sign In <ArrowRight className="h-4 w-4" />
@@ -125,6 +158,26 @@ export default function LoginPage() {
             )}
           </button>
         </form>
+
+        {/* Server status & cold-start info */}
+        <div className="flex items-center justify-center gap-2 text-[11px] text-zinc-400">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              serverReady === 'ready'
+                ? 'bg-emerald-500'
+                : serverReady === 'sleeping'
+                  ? 'bg-amber-500 animate-pulse'
+                  : 'bg-zinc-500 animate-pulse'
+            }`}
+          />
+          <span>
+            {serverReady === 'ready'
+              ? 'Backend API ready'
+              : serverReady === 'sleeping'
+                ? 'Waking up free-tier backend server...'
+                : 'Connecting to backend API...'}
+          </span>
+        </div>
 
         {/* Demo Credentials Helper */}
         <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950/50 p-4 text-xs text-zinc-400 space-y-2">
@@ -134,6 +187,7 @@ export default function LoginPage() {
               Pre-configured Enterprise Demo
             </span>
             <button
+              type="button"
               onClick={autofillDemo}
               className="text-[11px] font-medium text-brand-400 hover:text-brand-300 underline"
             >

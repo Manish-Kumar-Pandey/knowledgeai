@@ -91,6 +91,19 @@ export class ApiClient {
   }
 
   /**
+   * Pings the backend /health endpoint to wake up sleeping free-tier instances (e.g. Render)
+   */
+  static async pingHealth(): Promise<boolean> {
+    try {
+      const healthUrl = `${API_BASE.replace(/\/api\/v1\/?$/, '')}/health`;
+      const response = await fetch(healthUrl, { method: 'GET', cache: 'no-store' });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Connects to Server-Sent Events (SSE) streaming endpoint for chat responses
    */
   static async streamChat(
